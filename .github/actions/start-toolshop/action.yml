@@ -23,7 +23,9 @@ runs:
         SPRINT: sprint5
         DISABLE_LOGGING: "true"
       run: |
-        docker compose -f docker-compose.yml up -d --force-recreate
+        # Excluimos el servicio `composer` para evitar una race condition con el
+        # `composer install` que ejecutamos explícitamente más abajo.
+        docker compose -f docker-compose.yml up -d --force-recreate mariadb laravel-api web angular-ui
 
     - name: Esperar a MariaDB
       shell: bash

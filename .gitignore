@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Playwright artifacts
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Auth state (nunca subir cookies/tokens reales a Git)
+playwright/.auth/
+
+# Environment variables
+.env
+
+# OS & Editors
+.DS_Store
+Thumbs.db

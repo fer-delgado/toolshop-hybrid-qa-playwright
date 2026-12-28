@@ -1,0 +1,30 @@
+{
+  "name": "toolshop-hybrid-qa",
+  "version": "1.0.0",
+  "description": "Hybrid E2E QA Automation Framework (UI + API + Mocking + A11y) with Playwright, TypeScript & GitHub Actions",
+  "private": true,
+  "scripts": {
+    "test": "playwright test",
+    "test:smoke": "playwright test --grep @smoke",
+    "test:e2e": "playwright test tests/e2e",
+    "test:mocking": "playwright test tests/mocking",
+    "test:a11y": "playwright test tests/a11y",
+    "test:ui": "playwright test --ui",
+    "test:headed": "playwright test --headed",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.52.0",
+    "@types/node": "^22.15.0",
+    "dotenv": "^16.5.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-playwright": "^2.12.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.77.0"
+  }
+}

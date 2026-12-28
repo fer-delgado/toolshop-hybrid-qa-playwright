@@ -1,0 +1,72 @@
+name: CI - Quality Gate & Smoke Tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BASE_URL: ${{ vars.BASE_URL || 'https://practicesoftwaretesting.com' }}
+  API_BASE_URL: ${{ vars.API_BASE_URL || 'https://api.practicesoftwaretesting.com' }}
+
+jobs:
+  # Stage 1: Validación estática antes de levantar navegadores (falla rápido y barato)
+  quality-gate:
+    name: Typecheck & ESLint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Verificar tipos (TypeScript)
+        run: npm run typecheck
+
+      - name: Analizar código (ESLint + Playwright plugin)
+        run: npm run lint
+
+  # Stage 2: Smoke Gate en Chromium para bloquear PRs rotos
+  smoke-gate:
+    name: Smoke Tests (Chromium)
+    needs: quality-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Instalar solo Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Ejecutar @smoke tests
+        run: npx playwright test --project=chromium --grep @smoke --reporter=github,html
+
+      - name: Subir reporte HTML (even on failure)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-html-report
+          path: playwright-report/
+          retention-days: 14

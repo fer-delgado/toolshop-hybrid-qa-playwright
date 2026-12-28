@@ -1,0 +1,134 @@
+name: CD - Cross-Browser Matrix & Pages Report
+
+on:
+  schedule:
+    # Todos los días a las 06:00 UTC
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: cd-cross-browser-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BASE_URL: ${{ vars.BASE_URL || 'https://practicesoftwaretesting.com' }}
+  API_BASE_URL: ${{ vars.API_BASE_URL || 'https://api.practicesoftwaretesting.com' }}
+
+jobs:
+  # Stage 1: Gate estático rápido
+  quality-gate:
+    name: Typecheck & ESLint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+
+  # Stage 2: Ejecución paralela cross-browser (cada runner emite un blob-report)
+  test-matrix:
+    name: E2E Matrix (${{ matrix.browser }})
+    needs: quality-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Instalar navegador (${{ matrix.browser }})
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Ejecutar suite completa en ${{ matrix.browser }}
+        run: npx playwright test --project=${{ matrix.browser }}
+
+      - name: Subir blob-report de ${{ matrix.browser }}
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-report-${{ matrix.browser }}
+          path: blob-report/
+          retention-days: 7
+
+  # Stage 3: Unificar todos los blob-reports en UN único reporte HTML
+  merge-reports:
+    name: Merge Cross-Browser Reports
+    if: ${{ !cancelled() }}
+    needs: test-matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Descargar todos los blob-reports
+        uses: actions/download-artifact@v4
+        with:
+          path: all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
+
+      - name: Unificar reportes con playwright merge-reports
+        run: npx playwright merge-reports --reporter html ./all-blob-reports
+
+      - name: Generar resumen en Step Summary
+        run: |
+          echo "## Cross-Browser Test Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "Los resultados de **Chromium, Firefox y WebKit** fueron consolidados en un único reporte HTML usando \`playwright merge-reports\`." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir reporte HTML unificado
+        uses: actions/upload-artifact@v4
+        with:
+          name: unified-playwright-report
+          path: playwright-report/
+          retention-days: 30
+
+      - name: Preparar artefacto para GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: playwright-report/
+
+  # Stage 4: Publicar el reporte HTML consolidado en GitHub Pages
+  deploy-pages:
+    name: Deploy Report to GitHub Pages
+    if: ${{ !cancelled() }}
+    needs: merge-reports
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

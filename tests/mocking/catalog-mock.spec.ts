@@ -1,5 +1,10 @@
 import { test, expect } from '@fixtures/test.fixtures';
 
+// Se deriva de API_BASE_URL para funcionar igual contra producción o Docker local en CI
+const API_HOST = new URL(
+  process.env.API_BASE_URL ?? 'https://api.practicesoftwaretesting.com'
+).host;
+
 const MOCK_PRODUCT_RESPONSE = {
   current_page: 1,
   data: [
@@ -57,9 +62,7 @@ test.describe('Network Mocking con page.route()', () => {
   }) => {
     // Usar predicado URL es más preciso que un glob '**/products*'
     await page.route(
-      (url) =>
-        url.hostname === 'api.practicesoftwaretesting.com' &&
-        url.pathname === '/products',
+      (url) => url.host === API_HOST && url.pathname === '/products',
       async (route) => {
         await route.fulfill({
           status: 200,
@@ -81,9 +84,7 @@ test.describe('Network Mocking con page.route()', () => {
     catalogPage,
   }) => {
     await page.route(
-      (url) =>
-        url.hostname === 'api.practicesoftwaretesting.com' &&
-        url.pathname === '/products/search',
+      (url) => url.host === API_HOST && url.pathname === '/products/search',
       async (route) => {
         await route.fulfill({
           status: 200,
@@ -105,9 +106,7 @@ test.describe('Network Mocking con page.route()', () => {
     catalogPage,
   }) => {
     await page.route(
-      (url) =>
-        url.hostname === 'api.practicesoftwaretesting.com' &&
-        url.pathname === '/products/search',
+      (url) => url.host === API_HOST && url.pathname === '/products/search',
       async (route) => {
         await route.fulfill({
           status: 500,

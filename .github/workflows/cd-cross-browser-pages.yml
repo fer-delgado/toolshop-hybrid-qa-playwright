@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BASE_URL: ${{ vars.BASE_URL || 'https://practicesoftwaretesting.com' }}
-  API_BASE_URL: ${{ vars.API_BASE_URL || 'https://api.practicesoftwaretesting.com' }}
+  BASE_URL: http://localhost:4200
+  API_BASE_URL: http://localhost:8091
 
 jobs:
   # Stage 1: Gate estático rápido
@@ -37,21 +37,24 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
 
-  # Stage 2: Ejecución paralela cross-browser (cada runner emite un blob-report)
+  # Stage 2: Ejecución paralela cross-browser contra Toolshop efímero en Docker (cero Cloudflare)
   test-matrix:
     name: E2E Matrix (${{ matrix.browser }})
     needs: quality-gate
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
     env:
-      TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
-      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+      TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL || 'customer2@practicesoftwaretesting.com' }}
+      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD || 'welcome01' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Levantar Toolshop efímero en Docker
+        uses: ./.github/actions/start-toolshop
 
       - uses: actions/setup-node@v4
         with:
@@ -61,8 +64,14 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
-      - name: Instalar navegador (${{ matrix.browser }})
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Instalar navegador (${{ matrix.browser }}) + Chromium para setup
+        run: |
+          if [ "${{ matrix.browser }}" = "chromium" ]; then
+            npx playwright install --with-deps chromium
+          else
+            # El proyecto `setup` usa Chromium por defecto para generar el storageState
+            npx playwright install --with-deps chromium ${{ matrix.browser }}
+          fi
 
       - name: Ejecutar suite completa en ${{ matrix.browser }}
         run: npx playwright test --project=${{ matrix.browser }}
@@ -74,6 +83,13 @@ jobs:
           name: blob-report-${{ matrix.browser }}
           path: blob-report/
           retention-days: 7
+
+      - name: Limpiar contenedores Docker
+        if: always()
+        working-directory: /tmp/toolshop-app
+        env:
+          SPRINT: sprint5
+        run: docker compose -f docker-compose.yml down -v || true
 
   # Stage 3: Unificar todos los blob-reports en UN único reporte HTML
   merge-reports:

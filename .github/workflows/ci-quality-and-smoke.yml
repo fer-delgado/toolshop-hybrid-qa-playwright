@@ -11,11 +11,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BASE_URL: ${{ vars.BASE_URL || 'https://practicesoftwaretesting.com' }}
-  API_BASE_URL: ${{ vars.API_BASE_URL || 'https://api.practicesoftwaretesting.com' }}
+  BASE_URL: http://localhost:4200
+  API_BASE_URL: http://localhost:8091
 
 jobs:
-  # Stage 1: Validación estática antes de levantar navegadores (falla rápido y barato)
+  # Stage 1: Validación estática antes de levantar Docker y navegadores (falla rápido y barato)
   quality-gate:
     name: Typecheck & ESLint
     runs-on: ubuntu-latest
@@ -37,17 +37,20 @@ jobs:
       - name: Analizar código (ESLint + Playwright plugin)
         run: npm run lint
 
-  # Stage 2: Smoke Gate en Chromium para bloquear PRs rotos
+  # Stage 2: Smoke Gate en Chromium contra instancia efímera de Toolshop (Docker)
   smoke-gate:
     name: Smoke Tests (Chromium)
     needs: quality-gate
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
-      TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
-      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+      TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL || 'customer2@practicesoftwaretesting.com' }}
+      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD || 'welcome01' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Levantar Toolshop efímero en Docker
+        uses: ./.github/actions/start-toolshop
 
       - uses: actions/setup-node@v4
         with:
@@ -63,10 +66,17 @@ jobs:
       - name: Ejecutar @smoke tests
         run: npx playwright test --project=chromium --grep @smoke --reporter=github,html
 
-      - name: Subir reporte HTML (even on failure)
+      - name: Subir reporte HTML (incluso si falla)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: smoke-html-report
           path: playwright-report/
           retention-days: 14
+
+      - name: Limpiar contenedores Docker
+        if: always()
+        working-directory: /tmp/toolshop-app
+        env:
+          SPRINT: sprint5
+        run: docker compose -f docker-compose.yml down -v || true
